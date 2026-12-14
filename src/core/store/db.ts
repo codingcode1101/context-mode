@@ -168,8 +168,11 @@ function openReadOnly(sqlite: SqliteModule, path: string): DatabaseSync {
 // after the reply (store/deferred.ts, buildAfterReply). inHook: a hook stops there too, but never waits for that build
 // (it spools on a busy lock, D-1401-SPOOL-1). A plain open (the owner opens, the doctor heal) runs every step.
 export async function openDb(project: ProjectContext, opts?: { readOnly?: boolean; inCall?: boolean; inHook?: boolean }): Promise<DbHandle> {
-  // Step 1: Node version gate.
-  if (isBelow(process.version, NODE_MIN)) throw new CtxError("NODE_TOO_OLD", { v: process.version });
+  // Step 1: Node version gate (skip when running under Bun's Node-compat layer, which reports
+  // an older synthetic process.version such as v24.3.0 while process.versions.bun is defined, #1521).
+  if ((process.versions as Record<string, string | undefined>).bun === undefined && isBelow(process.version, NODE_MIN)) {
+    throw new CtxError("NODE_TOO_OLD", { v: process.version });
+  }
   const sqlite = await loadSqlite();
 
   // Steps 2-3: the project dir and DB path come from ProjectContext (resolve.ts built them).
