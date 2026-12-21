@@ -246,8 +246,14 @@ function pickProxy(u: URL): Proxy | undefined {
   const raw = envValue(u.protocol === "https:" ? "HTTPS_PROXY" : "HTTP_PROXY");
   if (raw === undefined || noProxy(u)) return undefined;
   const p = parseUrl(raw.includes("://") ? raw : "http://" + raw);
-  const auth = p.username === "" ? undefined
-    : "Basic " + Buffer.from(decodeURIComponent(p.username) + ":" + decodeURIComponent(p.password)).toString("base64");
+  let auth: string | undefined;
+  if (p.username !== "" || p.password !== "") {
+    try {
+      auth = "Basic " + Buffer.from(decodeURIComponent(p.username) + ":" + decodeURIComponent(p.password)).toString("base64");
+    } catch {
+      throw fail("ERR_INVALID_URL");
+    }
+  }
   return { url: p, auth };
 }
 

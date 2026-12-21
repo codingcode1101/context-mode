@@ -4558,4 +4558,41 @@ describe("PRD-v2 section 8 / safeFetch", () => {
         return true;
       }));
   });
+
+  test("#1617: malformed percent-escape in proxy credentials fails with FETCH_FAILED ERR_INVALID_URL, not raw URIError", async () => {
+    const cases = [
+      ["HTTPS_PROXY", "http://user:p%ss@127.0.0.1:9", "https://example.com/"],
+      ["HTTP_PROXY", "http://u%er:pass@127.0.0.1:9", "http://example.com/"],
+      ["HTTPS_PROXY", "http://:p%ss@127.0.0.1:9", "https://example.com/"],
+    ];
+    for (const [key, proxy, target] of cases) {
+      await withEnv({ [key]: proxy }, () =>
+        assert.rejects(safeFetch(target, AbortSignal.timeout(5000)), (err) => {
+          assert.equal(err.code, "FETCH_FAILED", `${key}=${proxy}`);
+          assert.equal(err.message, "Fetch failed: ERR_INVALID_URL. Fix: check the URL or proxy.", `${key}=${proxy}`);
+          return true;
+        }));
+    }
+  });
+
+  test("#1617: valid percent-encoded proxy credentials decode cleanly into Basic proxy-authorization", async () => {
+    const s = await uaServer();
+    const expected = "Basic " + Buffer.from("u@x:p@ss").toString("base64");
+    try {
+      const proxy = `http://u%40x:p%40ss@127.0.0.1:${s.port}`;
+      const out = await withEnv({ HTTP_PROXY: proxy }, () =>
+        safeFetch("http://docs.parity.test/page", AbortSignal.timeout(5000)));
+      const headers = JSON.parse(out.body.toString("utf8"));
+      assert.equal(headers["proxy-authorization"], expected, "HTTP proxy-authorization");
+
+      await withEnv({ HTTPS_PROXY: proxy }, () =>
+        assert.rejects(safeFetch("https://docs.parity.test/page", AbortSignal.timeout(5000)), (err) => {
+          assert.equal(err.code, "FETCH_FAILED");
+          return true;
+        }));
+      const connect = s.seen.find((x) => x.method === "CONNECT");
+      assert.ok(connect, "proxy received CONNECT");
+      assert.equal(connect.headers["proxy-authorization"], expected, "HTTPS CONNECT proxy-authorization");
+    } finally { await s.close(); }
+  });
 });
